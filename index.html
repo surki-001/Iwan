@@ -73,6 +73,32 @@
              -webkit-print-color-adjust: exact; print-color-adjust: exact; }
   tfoot td.total-label { text-align: left; text-transform: uppercase; letter-spacing: .04em; }
 
+  /* Animasi loading */
+  .loading { position: fixed; inset: 0; z-index: 50; display: none; align-items: center; justify-content: center;
+             background: rgba(15,23,42,.45); -webkit-backdrop-filter: blur(3px); backdrop-filter: blur(3px); }
+  .loading.show { display: flex; }
+  .loading-box { background: #fff; border-radius: 20px; padding: 22px 30px; text-align: center; font-weight: 600;
+                 box-shadow: 0 24px 60px rgba(15,23,42,.35); }
+  .spinner { width: 52px; height: 52px; margin: 0 auto 12px; border-radius: 50%;
+             background: conic-gradient(rgba(225,29,72,0), #e11d48, #ff7a45);
+             -webkit-mask: radial-gradient(circle, transparent 18px, #000 19px);
+             mask: radial-gradient(circle, transparent 18px, #000 19px); animation: putar .8s linear infinite; }
+  @keyframes putar { to { transform: rotate(360deg); } }
+
+  /* Loading halaman (saat aplikasi dibuka) */
+  .splash { position: fixed; inset: 0; z-index: 60; display: flex; flex-direction: column; align-items: center; justify-content: center;
+            gap: 16px; color: #fff; background: var(--grad);
+            transition: opacity .45s ease, visibility .45s; animation: splashCadangan 0s 10s forwards; }
+  .splash.selesai { opacity: 0; visibility: hidden; }
+  .splash .spinner { width: 64px; height: 64px; margin: 0; background: conic-gradient(rgba(255,255,255,0), #fff);
+                     -webkit-mask: radial-gradient(circle, transparent 24px, #000 25px); mask: radial-gradient(circle, transparent 24px, #000 25px); }
+  .splash strong { font-size: 20px; }
+  .splash span { font-size: 13px; opacity: .85; animation: kedip 1.2s ease-in-out infinite; }
+  @keyframes kedip { 50% { opacity: .35; } }
+  @keyframes splashCadangan { to { visibility: hidden; } }
+  @media print { .splash { display: none !important; } }
+  @media print { .loading { display: none !important; } }
+
   /* Card & modal */
   .overlay { position: fixed; inset: 0; background: rgba(15,23,42,.55); -webkit-backdrop-filter: blur(3px); backdrop-filter: blur(3px);
              display: none; align-items: center; justify-content: center; padding: 14px; z-index: 10; }
@@ -134,6 +160,16 @@
 </style>
 </head>
 <body>
+
+  <div class="splash" id="splash">
+    <div class="spinner"></div>
+    <strong>Absensi Harian</strong>
+    <span>Memuat halaman…</span>
+  </div>
+
+  <div class="loading" id="loading" role="status" aria-live="polite">
+    <div class="loading-box"><div class="spinner"></div><div id="loadingTeks">Memuat data…</div></div>
+  </div>
 
   <header class="appbar">
     <h1>Absensi Harian</h1>
@@ -818,7 +854,22 @@
   }
   var antrian = Promise.resolve();   // permintaan dikirim satu per satu, berurutan
   var versi = 0, terakhir = {}, adaGagal = {};
+  // Animasi loading selama ada data yang dikirim / diambil
+  var sedangProses = 0, mulaiLoading = 0, timerLoading = null;
+  function loadingMulai(aksi) {
+    clearTimeout(timerLoading);
+    if (!sedangProses++) mulaiLoading = Date.now();
+    $('loadingTeks').textContent = aksi.indexOf('get') === 0 ? 'Memuat data…' : (aksi === 'hapusHari' ? 'Menghapus data…' : 'Menyimpan data…');
+    $('loading').classList.add('show');
+    timerLoading = setTimeout(function () { $('loading').classList.remove('show'); }, 20000); // jaga-jaga koneksi macet
+  }
+  function loadingSelesai() {
+    if (--sedangProses > 0) return;
+    clearTimeout(timerLoading);
+    timerLoading = setTimeout(function () { $('loading').classList.remove('show'); }, Math.max(0, 600 - (Date.now() - mulaiLoading)));
+  }
   function kirim(payload) {
+    loadingMulai(payload.action);
     if (APPS_SCRIPT_SECRET) payload.secret = APPS_SCRIPT_SECRET;
     var body = JSON.stringify(payload); // salinan isi saat tombol ditekan
     var hasil = antrian.then(function () {
@@ -832,6 +883,7 @@
       return j;
     });
     antrian = hasil.catch(function () {});
+    hasil.then(loadingSelesai, loadingSelesai);
     return hasil;
   }
   // Tandai pending sebelum dikirim, supaya tidak hilang bila aplikasi ditutup di tengah jalan
@@ -912,6 +964,12 @@
   render();
   sinkronProfil();
   sinkronPeriode();
+
+  // Tutup loading halaman setelah data awal selesai dimuat (minimal 1 detik, maksimal 8 detik)
+  var bukaSejak = Date.now();
+  function tutupSplash() { $('splash').classList.add('selesai'); }
+  antrian.then(function () { setTimeout(tutupSplash, Math.max(0, 1000 - (Date.now() - bukaSejak))); });
+  setTimeout(tutupSplash, 8000);
 })();
 </script>
 </body>
